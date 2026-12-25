@@ -35,9 +35,9 @@ Add these in **Settings → Secrets and variables → Actions**:
 
 | Secret | Required | Description |
 | --- | --- | --- |
-| `KUBECONFIG_B64` | Yes | Base64-encoded k3s kubeconfig (`base64 -w0 /etc/rancher/k3s/k3s.yaml`, with the server IP updated from `127.0.0.1` to your k3s node's reachable IP/host). |
-| `SONARQUBE_MONITORING_PASSCODE` | Recommended | Passcode used by SonarQube liveness/readiness probes. |
-| `CLOUDFLARE_TUNNEL_TOKEN` | Optional | Tunnel token from Cloudflare Zero Trust. When set, `cloudflared` is deployed automatically. |
+| `KUBECONFIG_B64` | Optional (on `self-hosted`) | Only needed if the runner does not already have `~/.kube/config` or readable `/etc/rancher/k3s/k3s.yaml`. |
+| `SONARQUBE_MONITORING_PASSCODE` | Recommended | Passcode used by SonarQube liveness/readiness probes (defaults to `change-me-monitoring-passcode` if omitted). |
+| `CLOUDFLARE_TUNNEL_TOKEN` | Optional | Not needed when `cloudflared` runs via `systemd` on the host. |
 
 ## Cloudflare Tunnel Service URL
 

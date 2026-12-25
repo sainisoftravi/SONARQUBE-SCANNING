@@ -30,7 +30,7 @@ on:
 
 jobs:
   sonarqube-k3s:
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     env:
       NAMESPACE: ${{ inputs.namespace || 'sonarqube' }}
       ACTION: ${{ inputs.action || 'deploy' }}
@@ -39,21 +39,32 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Install kubectl
-        uses: azure/setup-kubectl@v4
-
-      - name: Install Helm
-        uses: azure/setup-helm@v4
+      - name: Ensure kubectl and Helm are installed
+        run: |
+          if ! command -v kubectl >/dev/null 2>&1; then
+            curl -LO "https://dl.k8s.io/release/$(curl -L -s https://dl.k8s.io/release/stable.txt)/bin/linux/amd64/kubectl"
+            sudo install -o root -g root -m 0755 kubectl /usr/local/bin/kubectl
+            rm -f kubectl
+          fi
+          if ! command -v helm >/dev/null 2>&1; then
+            curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+          fi
 
       - name: Configure kubeconfig
         run: |
-          if [ -z "${{ secrets.KUBECONFIG_B64 }}" ]; then
-            echo "Error: KUBECONFIG_B64 secret is not set."
+          if [ -n "${{ secrets.KUBECONFIG_B64 }}" ]; then
+            mkdir -p ~/.kube
+            echo "${{ secrets.KUBECONFIG_B64 }}" | base64 -d > ~/.kube/config
+            chmod 600 ~/.kube/config
+          elif [ -f ~/.kube/config ]; then
+            echo "Using existing ~/.kube/config"
+          elif [ -r /etc/rancher/k3s/k3s.yaml ]; then
+            export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+            echo "KUBECONFIG=/etc/rancher/k3s/k3s.yaml" >> "$GITHUB_ENV"
+          else
+            echo "Error: No kubeconfig found (~/.kube/config, /etc/rancher/k3s/k3s.yaml, or KUBECONFIG_B64 secret)."
             exit 1
           fi
-          mkdir -p ~/.kube
-          echo "${{ secrets.KUBECONFIG_B64 }}" | base64 -d > ~/.kube/config
-          chmod 600 ~/.kube/config
           kubectl get nodes
 
       - name: Ensure namespace exists
@@ -76,8 +87,13 @@ jobs:
             --wait \
             --timeout 15m
 
+      - name: Apply HPA (HorizontalPodAutoscaler)
+        if: env.ACTION == 'deploy'
+        run: |
+          kubectl -n "$NAMESPACE" apply -f k8s/hpa.yaml
+
       - name: Deploy Cloudflare Tunnel
-        if: env.ACTION == 'deploy' && (github.event_name == 'push' || inputs.enable_cloudflared)
+        if: env.ACTION == 'deploy' && inputs.enable_cloudflared == true
         env:
           TUNNEL_TOKEN: ${{ secrets.CLOUDFLARE_TUNNEL_TOKEN }}
         run: |
@@ -90,11 +106,6 @@ jobs:
             --dry-run=client -o yaml | kubectl apply -f -
           kubectl -n "$NAMESPACE" apply -f k8s/cloudflared.yaml
           kubectl -n "$NAMESPACE" rollout status deployment/cloudflared --timeout=3m
-
-      - name: Apply HPA (HorizontalPodAutoscaler)
-        if: env.ACTION == 'deploy'
-        run: |
-          kubectl -n "$NAMESPACE" apply -f k8s/hpa.yaml
 
       - name: Verify deployment status
         if: env.ACTION == 'deploy'
