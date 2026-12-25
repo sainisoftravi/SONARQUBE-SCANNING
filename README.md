@@ -12,6 +12,7 @@ GitHub Actions pipeline to deploy **SonarQube** on **k3s** (via Helm) and option
 - [`examples/caller-security-vapt.yml`](examples/caller-security-vapt.yml) — Example workflow for full VAPT + Pentest + Reports
 - [`examples/sonar-project.properties`](examples/sonar-project.properties) — Optional `sonar-project.properties` template
 - [`docs/VAPT-SCAN-GUIDE.md`](docs/VAPT-SCAN-GUIDE.md) — Complete VAPT, OWASP ZAP Pentest, Trivy, Gitleaks & SonarQube Report guide (`oomnieye-helpdesk`)
+- [`docs/HOW-TO-DOWNLOAD-REPORTS.md`](docs/HOW-TO-DOWNLOAD-REPORTS.md) — Step-by-step guide to generating and downloading `.docx`, `.xlsx`, and `.html` reports
 - [`k8s/sonarqube-values.yaml`](k8s/sonarqube-values.yaml) — Helm values for SonarQube Community Build on k3s (`local-path` storage + `initSysctl`)
 - [`k8s/hpa.yaml`](k8s/hpa.yaml) — HorizontalPodAutoscaler (`autoscaling/v2`) for SonarQube and `cloudflared`
 - [`k8s/cloudflared.yaml`](k8s/cloudflared.yaml) — Cloudflare Tunnel `cloudflared` Deployment
