@@ -1,22 +1,14 @@
-# Complete Guide: SonarQube on k3s + Cloudflare Tunnel + VAPT + Reports
+# Application Security, SonarQube, VAPT & Reports Usage Guide
 
-This is the complete end-to-end guide covering how **k3s**, **SonarQube**, **Cloudflare Tunnel**, **VAPT / OWASP ZAP scanning**, and **report downloads** connect together—and the exact steps to add this to any new or already-running application repository.
+This guide explains how to connect **any new or already-running application repository** to your SonarQube server, run automated VAPT & pentest scans, download reports, and block vulnerable deployments.
 
 *(All examples use `https://sonar.xyz.com` for SonarQube, `https://app.xyz.com` for your live app, and `my-app` as the repository/project name.)*
 
 ---
 
-## 1. Architecture Overview
+## 1. How It Works
 
 ```text
-  [ Ubuntu Server (k3s + systemd cloudflared) ]
-    ├── k3s namespace: sonarqube
-    │     ├── sonarqube-postgres   (PostgreSQL 16 + 10Gi local-path PVC)
-    │     ├── sonarqube-sonarqube  (SonarQube 26.12.0.136340 + 20Gi PVC, NodePort 30900)
-    │     └── sonarqube-hpa        (HorizontalPodAutoscaler)
-    └── systemd: cloudflared
-          └── Routes https://sonar.xyz.com ──► http://localhost:30900
-
   [ Any Application Repo (e.g. my-app) ]
     └── GitHub Actions (.github/workflows/security-vapt.yml)
           ├── 1. Gitleaks        ──► Secret/credential leak scan
@@ -27,36 +19,12 @@ This is the complete end-to-end guide covering how **k3s**, **SonarQube**, **Clo
                 │
                 ▼
           GitHub Actions → Artifacts → Download ZIP reports
+          (If Quality Gate or Critical/High CVEs fail → workflow fails & blocks deploy)
 ```
 
 ---
 
-## Part 1 — One-Time Server & SonarQube Setup
-
-### Step 1: Install k3s on Your Ubuntu Server
-Run on your Ubuntu server:
-```bash
-curl -fsSL https://raw.githubusercontent.com/sainisoftravi/SONARQUBE-SCANNING/main/scripts/install-k3s-ubuntu.sh | sudo bash
-```
-
-### Step 2: Configure Cloudflare Tunnel (`systemd`)
-In Cloudflare Zero Trust → **Tunnels → Published application**:
-- **Hostname**: `sonar.xyz.com`
-- **Service URL**:
-  ```text
-  http://localhost:30900
-  ```
-
-### Step 3: Deploy SonarQube via GitHub Actions
-1. Register your self-hosted runner (or add `KUBECONFIG_B64` secret in `SONARQUBE-SCANNING`).
-2. Run **Actions → Deploy SonarQube on k3s → Run workflow** (`action: deploy`).
-3. Open `https://sonar.xyz.com`:
-   - Initial login: `admin` / `admin` (set a new password).
-   - Go to **Administration → Configuration → General Settings → General → Server base URL** and set it to `https://sonar.xyz.com`.
-
----
-
-## Part 2 — Connect Any Application Repo (Step-by-Step)
+## 2. Connect Any Application Repo (Step-by-Step)
 
 Repeat these 3 steps for **every** application repository you want to scan.
 
@@ -126,9 +94,9 @@ jobs:
 
 ---
 
-## Part 3 — How VAPT, Scanning & Reports Work
+## 3. What Each Check Does
 
-When you push code or open a Pull Request in `my-app`, the reusable workflow ([`.github/workflows/security-vapt-scan.yml`](../.github/workflows/security-vapt-scan.yml)) runs 5 checks automatically:
+When you push code or open a Pull Request in `my-app`, [`.github/workflows/security-vapt-scan.yml`](../.github/workflows/security-vapt-scan.yml) runs 5 checks automatically:
 
 1. **Gitleaks**: Scans source code and git history for leaked API keys, tokens, and passwords.
 2. **Trivy**: Scans dependencies (`package.json`, `requirements.txt`, `pom.xml`, etc.), Dockerfiles, and Kubernetes manifests for `CRITICAL`/`HIGH` CVEs and generates `trivy-report.html`.
@@ -138,7 +106,7 @@ When you push code or open a Pull Request in `my-app`, the reusable workflow ([`
 
 ---
 
-## Part 4 — How to Download Reports & Protect Production
+## 4. How to Download Reports & Protect Production
 
 ### Downloading Reports
 > Do **not** look for a download button in the SonarQube UI (`https://sonar.xyz.com`)—Community Build does not include PDF export.
