@@ -1,0 +1,37 @@
+# SonarQube Helm values tailored for k3s (Community Build + local-path storage)
+community:
+  enabled: true
+
+# Automatically configures vm.max_map_count and fs.file-max on the k3s node for Elasticsearch
+initSysctl:
+  enabled: true
+  vmMaxMapCount: 524288
+  fsFileMax: 131072
+  nofile: 131072
+  nproc: 8192
+
+service:
+  type: ClusterIP
+  port: 9000
+
+persistence:
+  enabled: true
+  storageClass: local-path
+  accessMode: ReadWriteOnce
+  size: 20Gi
+
+postgresql:
+  enabled: true
+  primary:
+    persistence:
+      enabled: true
+      storageClass: local-path
+      size: 10Gi
+
+resources:
+  requests:
+    cpu: 500m
+    memory: 2Gi
+  limits:
+    cpu: 2000m
+    memory: 4Gi

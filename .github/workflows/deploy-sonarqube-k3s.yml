@@ -1,0 +1,104 @@
+name: Deploy SonarQube on k3s
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "k8s/**"
+      - ".github/workflows/deploy-sonarqube-k3s.yml"
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Action to perform"
+        required: true
+        default: "deploy"
+        type: choice
+        options:
+          - deploy
+          - destroy
+      namespace:
+        description: "Kubernetes namespace"
+        required: true
+        default: "sonarqube"
+        type: string
+      enable_cloudflared:
+        description: "Deploy Cloudflare Tunnel (requires CLOUDFLARE_TUNNEL_TOKEN secret)"
+        required: true
+        default: true
+        type: boolean
+
+jobs:
+  sonarqube-k3s:
+    runs-on: ubuntu-latest
+    env:
+      NAMESPACE: ${{ inputs.namespace || 'sonarqube' }}
+      ACTION: ${{ inputs.action || 'deploy' }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install kubectl
+        uses: azure/setup-kubectl@v4
+
+      - name: Install Helm
+        uses: azure/setup-helm@v4
+
+      - name: Configure kubeconfig
+        run: |
+          if [ -z "${{ secrets.KUBECONFIG_B64 }}" ]; then
+            echo "Error: KUBECONFIG_B64 secret is not set."
+            exit 1
+          fi
+          mkdir -p ~/.kube
+          echo "${{ secrets.KUBECONFIG_B64 }}" | base64 -d > ~/.kube/config
+          chmod 600 ~/.kube/config
+          kubectl get nodes
+
+      - name: Ensure namespace exists
+        if: env.ACTION == 'deploy'
+        run: |
+          kubectl create namespace "$NAMESPACE" --dry-run=client -o yaml | kubectl apply -f -
+
+      - name: Deploy SonarQube with Helm
+        if: env.ACTION == 'deploy'
+        env:
+          MONITORING_PASSCODE: ${{ secrets.SONARQUBE_MONITORING_PASSCODE }}
+        run: |
+          PASSCODE="${MONITORING_PASSCODE:-change-me-monitoring-passcode}"
+          helm repo add sonarqube https://SonarSource.github.io/helm-chart-sonarqube
+          helm repo update
+          helm upgrade --install sonarqube sonarqube/sonarqube \
+            --namespace "$NAMESPACE" \
+            --values k8s/sonarqube-values.yaml \
+            --set monitoringPasscode="$PASSCODE" \
+            --wait \
+            --timeout 15m
+
+      - name: Deploy Cloudflare Tunnel
+        if: env.ACTION == 'deploy' && (github.event_name == 'push' || inputs.enable_cloudflared)
+        env:
+          TUNNEL_TOKEN: ${{ secrets.CLOUDFLARE_TUNNEL_TOKEN }}
+        run: |
+          if [ -z "$TUNNEL_TOKEN" ]; then
+            echo "CLOUDFLARE_TUNNEL_TOKEN is not set; skipping cloudflared deployment."
+            exit 0
+          fi
+          kubectl -n "$NAMESPACE" create secret generic cloudflared-tunnel \
+            --from-literal=TUNNEL_TOKEN="$TUNNEL_TOKEN" \
+            --dry-run=client -o yaml | kubectl apply -f -
+          kubectl -n "$NAMESPACE" apply -f k8s/cloudflared.yaml
+          kubectl -n "$NAMESPACE" rollout status deployment/cloudflared --timeout=3m
+
+      - name: Verify deployment status
+        if: env.ACTION == 'deploy'
+        run: |
+          kubectl -n "$NAMESPACE" get pods,svc,pvc
+
+      - name: Destroy SonarQube and Cloudflare Tunnel
+        if: env.ACTION == 'destroy'
+        run: |
+          kubectl -n "$NAMESPACE" delete -f k8s/cloudflared.yaml --ignore-not-found
+          kubectl -n "$NAMESPACE" delete secret cloudflared-tunnel --ignore-not-found
+          helm uninstall sonarqube --namespace "$NAMESPACE" || true
