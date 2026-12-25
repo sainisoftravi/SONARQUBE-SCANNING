@@ -72,6 +72,9 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Download Trivy HTML template
+        run: curl -sSL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/html.tpl -o trivy-html.tpl
+
       - name: 2. Dependency & IaC Vulnerability Scan (Trivy)
         uses: aquasecurity/trivy-action@v0.36.0
         with:
@@ -79,7 +82,7 @@ jobs:
           scan-ref: .
           severity: CRITICAL,HIGH
           format: template
-          template: "@/contrib/html.tpl"
+          template: "@trivy-html.tpl"
           output: reports/trivy-report.html
           exit-code: "0" # Change to "1" to block builds on CRITICAL/HIGH CVEs
 
