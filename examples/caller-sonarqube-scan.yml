@@ -1,0 +1,20 @@
+# Copy this file to .github/workflows/sonarqube.yml in any of your program repos.
+# Required Secrets in that repo:
+#   SONAR_TOKEN     -> Token generated in SonarQube
+#   SONAR_HOST_URL  -> Your Cloudflare Tunnel URL (e.g. https://sonar.yourdomain.com)
+
+name: SonarQube Scan
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+jobs:
+  scan:
+    uses: sainisoftravi/SONARQUBE-SCANNING/.github/workflows/sonarqube-scan.yml@main
+    secrets:
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+      SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}

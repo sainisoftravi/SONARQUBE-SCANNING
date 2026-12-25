@@ -1,0 +1,42 @@
+name: Reusable SonarQube Scan
+
+on:
+  workflow_call:
+    inputs:
+      project_key:
+        description: "SonarQube project key (defaults to repository name)"
+        required: false
+        type: string
+        default: ""
+      sources:
+        description: "Source directory to scan"
+        required: false
+        type: string
+        default: "."
+    secrets:
+      SONAR_TOKEN:
+        description: "SonarQube analysis token"
+        required: true
+      SONAR_HOST_URL:
+        description: "Public SonarQube URL (Cloudflare Tunnel URL, e.g. https://sonar.example.com)"
+        required: true
+
+jobs:
+  sonarqube:
+    name: SonarQube Code Scan
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: SonarQube Scan
+        uses: SonarSource/sonarqube-scan-action@v9
+        env:
+          SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
+          SONAR_HOST_URL: ${{ secrets.SONAR_HOST_URL }}
+        with:
+          args: >
+            -Dsonar.projectKey=${{ inputs.project_key || github.event.repository.name }}
+            -Dsonar.sources=${{ inputs.sources }}

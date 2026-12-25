@@ -6,6 +6,9 @@ GitHub Actions pipeline to deploy **SonarQube** on **k3s** (via Helm) and option
 
 - [`scripts/install-k3s-ubuntu.sh`](scripts/install-k3s-ubuntu.sh) — One-shot Ubuntu server setup script for k3s, Helm, sysctl tuning, and `KUBECONFIG_B64` output
 - [`.github/workflows/deploy-sonarqube-k3s.yml`](.github/workflows/deploy-sonarqube-k3s.yml) — CI/CD pipeline to deploy or destroy SonarQube (and `cloudflared`) on k3s
+- [`.github/workflows/sonarqube-scan.yml`](.github/workflows/sonarqube-scan.yml) — Reusable GitHub Actions workflow (`workflow_call`) for scanning your other repositories
+- [`examples/caller-sonarqube-scan.yml`](examples/caller-sonarqube-scan.yml) — Example workflow to drop into any of your program repositories
+- [`examples/sonar-project.properties`](examples/sonar-project.properties) — Optional `sonar-project.properties` template
 - [`k8s/sonarqube-values.yaml`](k8s/sonarqube-values.yaml) — Helm values for SonarQube Community Build on k3s (`local-path` storage + `initSysctl`)
 - [`k8s/cloudflared.yaml`](k8s/cloudflared.yaml) — Cloudflare Tunnel `cloudflared` Deployment
 
@@ -47,3 +50,15 @@ http://sonarqube-sonarqube.sonarqube.svc.cluster.local:9000
 
 1. Push to `main` (changes under `k8s/` or `.github/workflows/deploy-sonarqube-k3s.yml` trigger deployment automatically), **or**
 2. Run **Actions → Deploy SonarQube on k3s → Run workflow** and choose `deploy` or `destroy`.
+
+## 4. Connect GitHub Repos & Scan Your Programs
+
+1. Open your SonarQube URL (through Cloudflare Tunnel) and log in.
+2. Connect GitHub in SonarQube:
+   - Go to **Administration → Configuration → General Settings → DevOps Platform Integrations → GitHub** (or **Projects → Create Project → From GitHub**).
+   - Provide your GitHub App / Personal Access Token so SonarQube can access your repositories.
+3. In each program repository you want to scan:
+   - Add two repository secrets (**Settings → Secrets and variables → Actions**):
+     - `SONAR_TOKEN`: Token generated in SonarQube (**My Account → Security → Generate Tokens** or project onboarding)
+     - `SONAR_HOST_URL`: Your public Cloudflare Tunnel URL (e.g. `https://sonar.yourdomain.com`)
+   - Copy [`examples/caller-sonarqube-scan.yml`](examples/caller-sonarqube-scan.yml) to `.github/workflows/sonarqube.yml` in that repo.
