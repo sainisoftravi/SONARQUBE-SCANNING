@@ -1,6 +1,7 @@
 # SonarQube Helm values tailored for k3s (Community Build + local-path storage)
 community:
   enabled: true
+  buildNumber: "26.12.0.136340"
 
 # Automatically configures vm.max_map_count and fs.file-max on the k3s node for Elasticsearch
 initSysctl:
