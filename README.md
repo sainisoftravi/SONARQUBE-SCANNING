@@ -41,10 +41,12 @@ Add these in **Settings → Secrets and variables → Actions**:
 
 ## Cloudflare Tunnel Service URL
 
-In your Cloudflare Zero Trust tunnel **Public Hostname** configuration, point your domain to:
+Since `cloudflared` is running via `systemd` on the Ubuntu server (outside k3s), `CLOUDFLARE_TUNNEL_TOKEN` is **not** needed in GitHub Secrets.
+
+In your Cloudflare Zero Trust tunnel **Public Hostname** configuration, point your domain (`https://sonarscan.labstackops.top`) to:
 
 ```text
-http://sonarqube-sonarqube.sonarqube.svc.cluster.local:9000
+http://localhost:30900
 ```
 
 ## Usage

@@ -23,9 +23,9 @@ on:
         default: "sonarqube"
         type: string
       enable_cloudflared:
-        description: "Deploy Cloudflare Tunnel (requires CLOUDFLARE_TUNNEL_TOKEN secret)"
+        description: "Deploy Cloudflare Tunnel in k3s (leave false if cloudflared runs via systemd on host)"
         required: true
-        default: true
+        default: false
         type: boolean
 
 jobs:
