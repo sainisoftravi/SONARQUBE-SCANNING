@@ -78,24 +78,23 @@ jobs:
           MONITORING_PASSCODE: ${{ secrets.SONARQUBE_MONITORING_PASSCODE }}
         run: |
           PASSCODE="${MONITORING_PASSCODE:-change-me-monitoring-passcode}"
-          helm repo add sonarqube https://SonarSource.github.io/helm-chart-sonarqube --force-update
-          helm repo update
           rm -rf /tmp/sonarqube-chart
           mkdir -p /tmp/sonarqube-chart
-          for i in 1 2; do
-            if helm pull sonarqube/sonarqube --untar --untardir /tmp/sonarqube-chart; then
-              break
-            fi
-            echo "helm pull attempt $i failed, retrying..."
-            sleep 3
-          done
-          if [ ! -d /tmp/sonarqube-chart/sonarqube ]; then
-            echo "Falling back to IPv4 curl download for Helm chart..."
-            CHART_URL=$(curl -4 -fsSL https://SonarSource.github.io/helm-chart-sonarqube/index.yaml | awk '/urls:/{getline; gsub(/^[ \t-]+/,""); print; exit}')
-            echo "Downloading chart from: $CHART_URL"
-            curl -4 -fSL --connect-timeout 30 --max-time 300 --retry 5 --retry-delay 5 -o /tmp/sonarqube-chart/sonarqube.tgz "$CHART_URL"
-            tar -xzf /tmp/sonarqube-chart/sonarqube.tgz -C /tmp/sonarqube-chart
+          curl -4 -fsSL --retry 5 --retry-delay 3 -o /tmp/sonarqube-chart/index.yaml https://SonarSource.github.io/helm-chart-sonarqube/index.yaml
+          CHART_URL=$(awk '/urls:/{getline; gsub(/^[ \t-]+/,""); print; exit}' /tmp/sonarqube-chart/index.yaml)
+          echo "Downloading chart from: $CHART_URL"
+          curl -4 -fSL --connect-timeout 30 --max-time 300 --retry 5 --retry-delay 5 -o /tmp/sonarqube-chart/sonarqube.tgz "$CHART_URL"
+          tar -xzf /tmp/sonarqube-chart/sonarqube.tgz -C /tmp/sonarqube-chart
+
+          STATUS=$(helm status sonarqube -n "$NAMESPACE" -o json 2>/dev/null | grep -o '"status":"[^"]*"' | head -n1 | cut -d'"' -f4 || true)
+          if [ "$STATUS" = "pending-upgrade" ] || [ "$STATUS" = "pending-rollback" ]; then
+            echo "Recovering stuck Helm release from $STATUS..."
+            helm rollback sonarqube -n "$NAMESPACE" --wait || true
+          elif [ "$STATUS" = "pending-install" ]; then
+            echo "Cleaning up stuck pending-install Helm release..."
+            helm uninstall sonarqube -n "$NAMESPACE" || true
           fi
+
           helm upgrade --install sonarqube /tmp/sonarqube-chart/sonarqube \
             --namespace "$NAMESPACE" \
             --values k8s/sonarqube-values.yaml \
