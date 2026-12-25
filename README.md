@@ -10,6 +10,7 @@ GitHub Actions pipeline to deploy **SonarQube** on **k3s** (via Helm) and option
 - [`examples/caller-sonarqube-scan.yml`](examples/caller-sonarqube-scan.yml) — Example workflow to drop into any of your program repositories
 - [`examples/sonar-project.properties`](examples/sonar-project.properties) — Optional `sonar-project.properties` template
 - [`k8s/sonarqube-values.yaml`](k8s/sonarqube-values.yaml) — Helm values for SonarQube Community Build on k3s (`local-path` storage + `initSysctl`)
+- [`k8s/hpa.yaml`](k8s/hpa.yaml) — HorizontalPodAutoscaler (`autoscaling/v2`) for SonarQube and `cloudflared`
 - [`k8s/cloudflared.yaml`](k8s/cloudflared.yaml) — Cloudflare Tunnel `cloudflared` Deployment
 
 ## 1. Install k3s on Ubuntu Server

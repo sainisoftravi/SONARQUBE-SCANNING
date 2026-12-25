@@ -91,14 +91,20 @@ jobs:
           kubectl -n "$NAMESPACE" apply -f k8s/cloudflared.yaml
           kubectl -n "$NAMESPACE" rollout status deployment/cloudflared --timeout=3m
 
+      - name: Apply HPA (HorizontalPodAutoscaler)
+        if: env.ACTION == 'deploy'
+        run: |
+          kubectl -n "$NAMESPACE" apply -f k8s/hpa.yaml
+
       - name: Verify deployment status
         if: env.ACTION == 'deploy'
         run: |
-          kubectl -n "$NAMESPACE" get pods,svc,pvc
+          kubectl -n "$NAMESPACE" get pods,svc,pvc,hpa
 
       - name: Destroy SonarQube and Cloudflare Tunnel
         if: env.ACTION == 'destroy'
         run: |
+          kubectl -n "$NAMESPACE" delete -f k8s/hpa.yaml --ignore-not-found
           kubectl -n "$NAMESPACE" delete -f k8s/cloudflared.yaml --ignore-not-found
           kubectl -n "$NAMESPACE" delete secret cloudflared-tunnel --ignore-not-found
           helm uninstall sonarqube --namespace "$NAMESPACE" || true
