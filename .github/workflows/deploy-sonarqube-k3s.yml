@@ -72,6 +72,19 @@ jobs:
         run: |
           kubectl create namespace "$NAMESPACE" --dry-run=client -o yaml | kubectl apply -f -
 
+      - name: Deploy PostgreSQL for SonarQube
+        if: env.ACTION == 'deploy'
+        env:
+          DB_PASSWORD: ${{ secrets.SONARQUBE_DB_PASSWORD }}
+        run: |
+          if ! kubectl -n "$NAMESPACE" get secret sonarqube-db-credentials >/dev/null 2>&1; then
+            PASS="${DB_PASSWORD:-sonarqube-db-pass-change-me}"
+            kubectl -n "$NAMESPACE" create secret generic sonarqube-db-credentials \
+              --from-literal=password="$PASS"
+          fi
+          kubectl -n "$NAMESPACE" apply -f k8s/postgres.yaml
+          kubectl -n "$NAMESPACE" rollout status deployment/sonarqube-postgres --timeout=3m
+
       - name: Deploy SonarQube with Helm
         if: env.ACTION == 'deploy'
         env:
@@ -140,4 +153,6 @@ jobs:
           kubectl -n "$NAMESPACE" delete -f k8s/hpa.yaml --ignore-not-found
           kubectl -n "$NAMESPACE" delete -f k8s/cloudflared.yaml --ignore-not-found
           kubectl -n "$NAMESPACE" delete secret cloudflared-tunnel --ignore-not-found
-          helm uninstall sonarqube --namespace "$NAMESPACE" || true
+          helm uninstall sonarqube --namespace "$NAMESPACE" --wait || true
+          kubectl -n "$NAMESPACE" delete -f k8s/postgres.yaml --ignore-not-found
+          kubectl -n "$NAMESPACE" delete secret sonarqube-db-credentials --ignore-not-found

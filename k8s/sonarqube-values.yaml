@@ -23,13 +23,12 @@ persistence:
   accessMode: ReadWriteOnce
   size: 20Gi
 
-postgresql:
+jdbcOverwrite:
   enabled: true
-  primary:
-    persistence:
-      enabled: true
-      storageClass: local-path
-      size: 10Gi
+  jdbcUrl: "jdbc:postgresql://sonarqube-postgres.sonarqube.svc.cluster.local:5432/sonarqube"
+  jdbcUsername: "sonarqube"
+  jdbcSecretName: "sonarqube-db-credentials"
+  jdbcSecretPasswordKey: "password"
 
 resources:
   requests:
