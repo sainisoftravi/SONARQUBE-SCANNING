@@ -82,17 +82,18 @@ jobs:
           helm repo update
           rm -rf /tmp/sonarqube-chart
           mkdir -p /tmp/sonarqube-chart
-          for i in 1 2 3; do
+          for i in 1 2; do
             if helm pull sonarqube/sonarqube --untar --untardir /tmp/sonarqube-chart; then
               break
             fi
             echo "helm pull attempt $i failed, retrying..."
-            sleep 5
+            sleep 3
           done
           if [ ! -d /tmp/sonarqube-chart/sonarqube ]; then
             echo "Falling back to IPv4 curl download for Helm chart..."
-            CHART_URL=$(curl -4 -fsSL https://SonarSource.github.io/helm-chart-sonarqube/index.yaml | awk '/urls:/{getline; gsub(/^- /,""); gsub(/^[ \t]+/,""); print; exit}')
-            curl -4 -fSL --retry 5 --retry-delay 5 -o /tmp/sonarqube-chart/sonarqube.tgz "$CHART_URL"
+            CHART_URL=$(curl -4 -fsSL https://SonarSource.github.io/helm-chart-sonarqube/index.yaml | awk '/urls:/{getline; gsub(/^[ \t-]+/,""); print; exit}')
+            echo "Downloading chart from: $CHART_URL"
+            curl -4 -fSL --connect-timeout 30 --max-time 300 --retry 5 --retry-delay 5 -o /tmp/sonarqube-chart/sonarqube.tgz "$CHART_URL"
             tar -xzf /tmp/sonarqube-chart/sonarqube.tgz -C /tmp/sonarqube-chart
           fi
           helm upgrade --install sonarqube /tmp/sonarqube-chart/sonarqube \
