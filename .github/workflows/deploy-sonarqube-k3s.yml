@@ -92,7 +92,14 @@ jobs:
             helm rollback sonarqube -n "$NAMESPACE" --wait || true
           elif [ "$STATUS" = "pending-install" ]; then
             echo "Cleaning up stuck pending-install Helm release..."
-            helm uninstall sonarqube -n "$NAMESPACE" || true
+            helm uninstall sonarqube -n "$NAMESPACE" --wait || true
+          fi
+
+          # If no Helm release exists, clean up any orphaned StatefulSet/Pod/Service from a failed install
+          if ! helm status sonarqube -n "$NAMESPACE" >/dev/null 2>&1; then
+            kubectl -n "$NAMESPACE" delete statefulset sonarqube-sonarqube --ignore-not-found --wait=true
+            kubectl -n "$NAMESPACE" delete pod sonarqube-sonarqube-0 --ignore-not-found --wait=true
+            kubectl -n "$NAMESPACE" delete svc sonarqube-sonarqube --ignore-not-found --wait=true
           fi
 
           helm upgrade --install sonarqube /tmp/sonarqube-chart/sonarqube \
