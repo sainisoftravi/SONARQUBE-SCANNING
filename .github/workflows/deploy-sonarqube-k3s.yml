@@ -115,6 +115,10 @@ jobs:
             kubectl -n "$NAMESPACE" delete svc sonarqube-sonarqube --ignore-not-found --wait=true
           fi
 
+          # Ensure Community Build stays at 1 replica so HPA never spawns a crashing 2nd pod
+          kubectl -n "$NAMESPACE" apply -f k8s/hpa.yaml
+          kubectl -n "$NAMESPACE" scale statefulset sonarqube-sonarqube --replicas=1 2>/dev/null || true
+
           helm upgrade --install sonarqube /tmp/sonarqube-chart/sonarqube \
             --namespace "$NAMESPACE" \
             --values k8s/sonarqube-values.yaml \
