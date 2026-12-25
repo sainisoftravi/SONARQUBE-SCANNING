@@ -11,7 +11,7 @@ GitHub Actions pipeline to deploy **SonarQube** on **k3s** (via Helm) and option
 - [`examples/caller-sonarqube-scan.yml`](examples/caller-sonarqube-scan.yml) — Example workflow for SonarQube-only scan
 - [`examples/caller-security-vapt.yml`](examples/caller-security-vapt.yml) — Example workflow for full VAPT + Pentest + Reports
 - [`examples/sonar-project.properties`](examples/sonar-project.properties) — Optional `sonar-project.properties` template
-- [`docs/VAPT-SCAN-GUIDE.md`](docs/VAPT-SCAN-GUIDE.md) — Complete VAPT, OWASP ZAP Pentest, Trivy, Gitleaks & SonarQube Report guide (`oomnieye-helpdesk`)
+- [`docs/VAPT-SCAN-GUIDE.md`](docs/VAPT-SCAN-GUIDE.md) — Complete VAPT, OWASP ZAP Pentest, Trivy, Gitleaks & SonarQube Report guide (`my-app`)
 - [`docs/HOW-TO-DOWNLOAD-REPORTS.md`](docs/HOW-TO-DOWNLOAD-REPORTS.md) — Step-by-step guide to generating and downloading `.docx`, `.xlsx`, and `.html` reports
 - [`k8s/sonarqube-values.yaml`](k8s/sonarqube-values.yaml) — Helm values for SonarQube Community Build on k3s (`local-path` storage + `initSysctl`)
 - [`k8s/hpa.yaml`](k8s/hpa.yaml) — HorizontalPodAutoscaler (`autoscaling/v2`) for SonarQube and `cloudflared`
@@ -47,7 +47,7 @@ Add these in **Settings → Secrets and variables → Actions**:
 
 Since `cloudflared` is running via `systemd` on the Ubuntu server (outside k3s), `CLOUDFLARE_TUNNEL_TOKEN` is **not** needed in GitHub Secrets.
 
-In your Cloudflare Zero Trust tunnel **Public Hostname** configuration, point your domain (`https://sonarscan.labstackops.top`) to:
+In your Cloudflare Zero Trust tunnel **Public Hostname** configuration, point your domain (`https://sonar.xyz.com`) to:
 
 ```text
 http://localhost:30900

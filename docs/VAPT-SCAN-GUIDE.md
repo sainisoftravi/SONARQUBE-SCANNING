@@ -1,19 +1,19 @@
-# Complete VAPT, SonarQube & Pentest Guide (`oomnieye-helpdesk`)
+# Complete VAPT, SonarQube & Pentest Guide (`my-app`)
 
-This guide explains how your application repository (for **`https://oomnieye-helpdesk.labstackops.top`**) works together with your k3s **SonarQube** server (**`https://sonarscan.labstackops.top`**) to run full security scanning, automated pentesting, and downloadable reports—without modifying your running SonarQube server.
+This guide explains how your application repository (for **`https://app.xyz.com`**) works together with your k3s **SonarQube** server (**`https://sonar.xyz.com`**) to run full security scanning, automated pentesting, and downloadable reports—without modifying your running SonarQube server.
 
 ---
 
 ## 1. How It Works (End-to-End Flow)
 
 ```text
-git push / Pull Request in your oomnieye-helpdesk repo
+git push / Pull Request in your my-app repo
   │
   ├── 1. Gitleaks        ──► Scans code & git history for leaked secrets/API keys
   ├── 2. Trivy           ──► Scans dependencies (npm/pip/maven), Dockerfile & k8s YAML for CVEs
-  ├── 3. SonarQube Scan  ──► Sends source code to https://sonarscan.labstackops.top (SAST + Quality Gate)
+  ├── 3. SonarQube Scan  ──► Sends source code to https://sonar.xyz.com (SAST + Quality Gate)
   ├── 4. CNES Report CLI ──► Reads SonarQube results & generates .docx / .xlsx / .md reports
-  └── 5. OWASP ZAP       ──► Pentests live app https://oomnieye-helpdesk.labstackops.top & generates .html report
+  └── 5. OWASP ZAP       ──► Pentests live app https://app.xyz.com & generates .html report
          │
          ▼
   GitHub Actions → Run Summary → "Artifacts" → Download `security-reports`
@@ -28,20 +28,20 @@ git push / Pull Request in your oomnieye-helpdesk repo
 | :--- | :--- | :--- | :--- | :--- |
 | **Gitleaks** | Secret Scan | App repo & git history | Hardcoded passwords, API keys, tokens | `gitleaks-report.sarif` |
 | **Trivy** | SCA / IaC / Container | Packages, Dockerfile, k8s YAML | Known CVEs in libraries & misconfigs | `trivy-report.html` |
-| **SonarQube** | SAST & Quality | Source code | OWASP Top 10, CWE bugs, security hotspots | SonarQube UI (`sonarscan.labstackops.top`) |
+| **SonarQube** | SAST & Quality | Source code | OWASP Top 10, CWE bugs, security hotspots | SonarQube UI (`sonar.xyz.com`) |
 | **CNES Report CLI** | Reporting | SonarQube API | Exports SonarQube findings for sharing/audits | `.docx`, `.xlsx`, `.md`, `.csv` |
-| **OWASP ZAP** | DAST / Pentest | `https://oomnieye-helpdesk.labstackops.top` | XSS, SQLi, missing security headers, CORS, TLS issues | `zap-pentest-report.html` |
+| **OWASP ZAP** | DAST / Pentest | `https://app.xyz.com` | XSS, SQLi, missing security headers, CORS, TLS issues | `zap-pentest-report.html` |
 
 ---
 
 ## 3. Ready-to-Use Workflow for Your App Repo
 
-Create `.github/workflows/security-vapt.yml` in your `oomnieye-helpdesk` repository.
+Create `.github/workflows/security-vapt.yml` in your `my-app` repository.
 
-### Required Secrets in `oomnieye-helpdesk`
+### Required Secrets in `my-app`
 Go to **Settings → Secrets and variables → Actions** in that repo and verify:
-- `SONAR_TOKEN` — Token generated in SonarQube (`https://sonarscan.labstackops.top`)
-- `SONAR_HOST_URL` — `https://sonarscan.labstackops.top`
+- `SONAR_TOKEN` — Token generated in SonarQube (`https://sonar.xyz.com`)
+- `SONAR_HOST_URL` — `https://sonar.xyz.com`
 
 ### Workflow File (`.github/workflows/security-vapt.yml`)
 
@@ -125,7 +125,7 @@ jobs:
       - name: 5. OWASP ZAP Baseline Pentest on Live App
         uses: zaproxy/action-baseline@v0.14.0
         with:
-          target: "https://oomnieye-helpdesk.labstackops.top"
+          target: "https://app.xyz.com"
           cmd_options: "-a"
           fail_action: false # Change to true to fail pipeline on ZAP alerts
         continue-on-error: true
@@ -141,16 +141,16 @@ jobs:
 ---
 
 ## 4. How to Download Your Reports
-1. Open your **`oomnieye-helpdesk`** repository on GitHub.
+1. Open your **`my-app`** repository on GitHub.
 2. Go to **Actions** → click the latest **Security, VAPT & SonarQube Scan** run.
 3. Scroll down to **Artifacts**:
    - **`sast-vapt-reports`** → contains `trivy-report.html` + SonarQube `.docx` / `.xlsx` / `.md` / `.csv` reports.
-   - **`zap-pentest-report`** → contains `report_html.html` (full OWASP ZAP pentest findings for `https://oomnieye-helpdesk.labstackops.top`).
+   - **`zap-pentest-report`** → contains `report_html.html` (full OWASP ZAP pentest findings for `https://app.xyz.com`).
 
 ---
 
 ## 5. How to Block Vulnerable Code Automatically
 1. **SonarQube Quality Gate**: Kept active via `-Dsonar.qualitygate.wait=true`—if new vulnerabilities or unreviewed security hotspots are introduced, the job fails.
 2. **Trivy Blocking**: Set `exit-code: "1"` in the Trivy step to fail the build whenever `CRITICAL` or `HIGH` CVEs exist.
-3. **GitHub Branch Protection**: In `oomnieye-helpdesk` → **Settings → Branches**, protect `main` and require `SAST, Secrets, CVE & SonarQube Report` to pass before merging any Pull Request.
-4. **Cloudflare Edge Protection**: Since `oomnieye-helpdesk.labstackops.top` is behind Cloudflare, enable **Cloudflare Managed WAF** and **Bot Fight Mode** in your Cloudflare dashboard to block exploit payloads at the edge.
+3. **GitHub Branch Protection**: In `my-app` → **Settings → Branches**, protect `main` and require `SAST, Secrets, CVE & SonarQube Report` to pass before merging any Pull Request.
+4. **Cloudflare Edge Protection**: Since `app.xyz.com` is behind Cloudflare, enable **Cloudflare Managed WAF** and **Bot Fight Mode** in your Cloudflare dashboard to block exploit payloads at the edge.

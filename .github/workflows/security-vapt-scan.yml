@@ -9,7 +9,7 @@ on:
         type: string
         default: ""
       target_url:
-        description: "Optional live app URL for OWASP ZAP pentest (e.g. https://oomnieye-helpdesk.labstackops.top)"
+        description: "Optional live app URL for OWASP ZAP pentest (e.g. https://app.xyz.com)"
         required: false
         type: string
         default: ""
@@ -28,7 +28,7 @@ on:
         description: "SonarQube analysis token"
         required: true
       SONAR_HOST_URL:
-        description: "Public SonarQube URL (e.g. https://sonarscan.labstackops.top)"
+        description: "Public SonarQube URL (e.g. https://sonar.xyz.com)"
         required: true
 
 jobs:

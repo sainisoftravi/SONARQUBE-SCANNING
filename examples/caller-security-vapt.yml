@@ -1,7 +1,7 @@
 # Copy this file to .github/workflows/security-vapt.yml in any of your app repos.
 # Required Secrets in that repo:
 #   SONAR_TOKEN     -> Token generated in SonarQube
-#   SONAR_HOST_URL  -> https://sonarscan.labstackops.top
+#   SONAR_HOST_URL  -> https://sonar.xyz.com
 
 name: Security, VAPT & SonarQube Scan
 
@@ -17,8 +17,8 @@ jobs:
   security-vapt:
     uses: sainisoftravi/SONARQUBE-SCANNING/.github/workflows/security-vapt-scan.yml@main
     with:
-      project_key: "oomnieye-helpdesk"
-      target_url: "https://oomnieye-helpdesk.labstackops.top"
+      project_key: "my-app"
+      target_url: "https://app.xyz.com"
       fail_on_cve: false
       fail_on_quality_gate: true
     secrets:
