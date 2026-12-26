@@ -1,0 +1,81 @@
+name: Deploy ZAP Web Scanner on k3s
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "zap-ui/**"
+      - "k8s/zap-scanner.yaml"
+      - ".github/workflows/deploy-zap-ui-k3s.yml"
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "Action to perform"
+        required: true
+        default: "deploy"
+        type: choice
+        options:
+          - deploy
+          - destroy
+      namespace:
+        description: "Kubernetes namespace"
+        required: true
+        default: "zap-scanner"
+        type: string
+
+jobs:
+  zap-scanner-k3s:
+    runs-on: self-hosted
+    env:
+      NAMESPACE: ${{ inputs.namespace || 'zap-scanner' }}
+      ACTION: ${{ inputs.action || 'deploy' }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Configure kubeconfig
+        run: |
+          if [ -n "${{ secrets.KUBECONFIG_B64 }}" ]; then
+            mkdir -p ~/.kube
+            echo "${{ secrets.KUBECONFIG_B64 }}" | base64 -d > ~/.kube/config
+            chmod 600 ~/.kube/config
+          elif [ -f ~/.kube/config ]; then
+            echo "Using existing ~/.kube/config"
+          elif [ -r /etc/rancher/k3s/k3s.yaml ]; then
+            export KUBECONFIG=/etc/rancher/k3s/k3s.yaml
+            echo "KUBECONFIG=/etc/rancher/k3s/k3s.yaml" >> "$GITHUB_ENV"
+          else
+            echo "Error: No kubeconfig found."
+            exit 1
+          fi
+          kubectl get nodes
+
+      - name: Deploy ZAP Web Scanner
+        if: env.ACTION == 'deploy'
+        env:
+          ZAP_UI_USER: ${{ secrets.ZAP_UI_USER }}
+          ZAP_UI_PASSWORD: ${{ secrets.ZAP_UI_PASSWORD }}
+        run: |
+          kubectl create namespace "$NAMESPACE" --dry-run=client -o yaml | kubectl apply -f -
+          if [ -n "$ZAP_UI_USER" ] && [ -n "$ZAP_UI_PASSWORD" ]; then
+            kubectl -n "$NAMESPACE" create secret generic zap-ui-auth \
+              --from-literal=username="$ZAP_UI_USER" \
+              --from-literal=password="$ZAP_UI_PASSWORD" \
+              --dry-run=client -o yaml | kubectl apply -f -
+          fi
+          kubectl -n "$NAMESPACE" create configmap zap-ui-code \
+            --from-file=zap-ui/ \
+            --dry-run=client -o yaml | kubectl apply -f -
+          kubectl -n "$NAMESPACE" apply -f k8s/zap-scanner.yaml
+          kubectl -n "$NAMESPACE" rollout restart deployment/zap-scanner
+          kubectl -n "$NAMESPACE" rollout status deployment/zap-scanner --timeout=5m
+          kubectl -n "$NAMESPACE" get pods,svc
+
+      - name: Destroy ZAP Web Scanner
+        if: env.ACTION == 'destroy'
+        run: |
+          kubectl -n "$NAMESPACE" delete -f k8s/zap-scanner.yaml --ignore-not-found
+          kubectl -n "$NAMESPACE" delete configmap zap-ui-code --ignore-not-found
+          kubectl -n "$NAMESPACE" delete secret zap-ui-auth --ignore-not-found

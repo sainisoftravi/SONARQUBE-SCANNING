@@ -1,0 +1,203 @@
+import asyncio
+import os
+import secrets
+import uuid
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Dict, Literal
+from urllib.parse import urlparse
+
+import httpx
+from fastapi import Depends, FastAPI, HTTPException, Query, status
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.security import HTTPBasic, HTTPBasicCredentials
+from pydantic import BaseModel
+
+ZAP_API_URL = os.getenv("ZAP_API_URL", "http://127.0.0.1:8080").rstrip("/")
+UI_USER = os.getenv("ZAP_UI_USER", "").strip()
+UI_PASSWORD = os.getenv("ZAP_UI_PASSWORD", "").strip()
+REPORTS_DIR = Path("/tmp/zap-reports")
+REPORTS_DIR.mkdir(parents=True, exist_ok=True)
+STATIC_DIR = Path(__file__).parent
+
+app = FastAPI(title="OWASP ZAP Web Scanner")
+security = HTTPBasic(auto_error=False)
+SCANS: Dict[str, dict] = {}
+
+
+class ScanRequest(BaseModel):
+    url: str
+    mode: Literal["baseline", "full"] = "baseline"
+
+
+def verify_auth(credentials: HTTPBasicCredentials = Depends(security)) -> None:
+    if not UI_USER or not UI_PASSWORD:
+        return
+    if credentials is None:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Authentication required",
+            headers={"WWW-Authenticate": "Basic"},
+        )
+    valid_user = secrets.compare_digest(credentials.username, UI_USER)
+    valid_pass = secrets.compare_digest(credentials.password, UI_PASSWORD)
+    if not (valid_user and valid_pass):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid credentials",
+            headers={"WWW-Authenticate": "Basic"},
+        )
+
+
+def validate_target_url(raw_url: str) -> str:
+    url = raw_url.strip()
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or not parsed.netloc:
+        raise HTTPException(status_code=400, detail="Enter a valid http:// or https:// URL.")
+    return url
+
+
+async def run_zap_scan(scan_id: str, target_url: str, mode: str) -> None:
+    scan = SCANS[scan_id]
+    try:
+        async with httpx.AsyncClient(timeout=60.0) as client:
+            # Start fresh session so each scan report only contains the requested target
+            scan["phase"] = "Initializing ZAP session"
+            await client.get(f"{ZAP_API_URL}/JSON/core/action/newSession/", params={"overwrite": "true"})
+
+            # 1. Spider
+            scan["phase"] = "Spidering target"
+            resp = await client.get(
+                f"{ZAP_API_URL}/JSON/spider/action/scan/",
+                params={"url": target_url, "maxChildren": "0", "recurse": "true"},
+            )
+            resp.raise_for_status()
+            spider_id = resp.json().get("scan")
+
+            while True:
+                st = await client.get(f"{ZAP_API_URL}/JSON/spider/view/status/", params={"scanId": spider_id})
+                pct = int(st.json().get("status", 0))
+                scan["progress"] = pct if mode == "baseline" else int(pct * 0.4)
+                if pct >= 100:
+                    break
+                await asyncio.sleep(2)
+
+            # 2. Passive scan queue
+            scan["phase"] = "Running passive checks"
+            while True:
+                ps = await client.get(f"{ZAP_API_URL}/JSON/pscan/view/recordsToScan/")
+                remaining = int(ps.json().get("recordsToScan", 0))
+                if remaining <= 0:
+                    break
+                await asyncio.sleep(2)
+
+            # 3. Optional Active scan
+            if mode == "full":
+                scan["phase"] = "Running active pentest scan"
+                as_resp = await client.get(
+                    f"{ZAP_API_URL}/JSON/ascan/action/scan/",
+                    params={"url": target_url, "recurse": "true"},
+                )
+                as_resp.raise_for_status()
+                ascan_id = as_resp.json().get("scan")
+                while True:
+                    st = await client.get(f"{ZAP_API_URL}/JSON/ascan/view/status/", params={"scanId": ascan_id})
+                    pct = int(st.json().get("status", 0))
+                    scan["progress"] = 40 + int(pct * 0.55)
+                    if pct >= 100:
+                        break
+                    await asyncio.sleep(3)
+
+            # 4. Generate HTML & JSON reports
+            scan["phase"] = "Generating report"
+            scan["progress"] = 98
+            html_resp = await client.get(f"{ZAP_API_URL}/OTHER/core/other/htmlreport/", timeout=120.0)
+            html_resp.raise_for_status()
+            report_path = REPORTS_DIR / f"{scan_id}.html"
+            report_path.write_text(html_resp.text, encoding="utf-8")
+
+            alerts_resp = await client.get(
+                f"{ZAP_API_URL}/JSON/core/view/alerts/",
+                params={"baseurl": target_url, "start": "0", "count": "5000"},
+                timeout=60.0,
+            )
+            alerts = alerts_resp.json().get("alerts", []) if alerts_resp.status_code == 200 else []
+            (REPORTS_DIR / f"{scan_id}.json").write_text(alerts_resp.text, encoding="utf-8")
+
+            counts = {"High": 0, "Medium": 0, "Low": 0, "Informational": 0}
+            for alert in alerts:
+                risk = alert.get("risk", "Informational")
+                counts[risk] = counts.get(risk, 0) + 1
+
+            scan["summary"] = counts
+            scan["total_alerts"] = len(alerts)
+            scan["progress"] = 100
+            scan["phase"] = "Completed"
+            scan["status"] = "completed"
+            scan["finished_at"] = datetime.now(timezone.utc).isoformat()
+    except Exception as exc:
+        scan["status"] = "failed"
+        scan["phase"] = "Failed"
+        scan["error"] = str(exc)
+        scan["finished_at"] = datetime.now(timezone.utc).isoformat()
+
+
+@app.get("/", response_class=HTMLResponse, dependencies=[Depends(verify_auth)])
+async def index() -> HTMLResponse:
+    return HTMLResponse((STATIC_DIR / "index.html").read_text(encoding="utf-8"))
+
+
+@app.get("/healthz")
+async def healthz() -> dict:
+    return {"status": "ok"}
+
+
+@app.post("/api/scans", dependencies=[Depends(verify_auth)])
+async def start_scan(payload: ScanRequest) -> dict:
+    target_url = validate_target_url(payload.url)
+    scan_id = uuid.uuid4().hex[:10]
+    SCANS[scan_id] = {
+        "id": scan_id,
+        "url": target_url,
+        "mode": payload.mode,
+        "status": "running",
+        "phase": "Queued",
+        "progress": 0,
+        "summary": {"High": 0, "Medium": 0, "Low": 0, "Informational": 0},
+        "total_alerts": 0,
+        "error": None,
+        "started_at": datetime.now(timezone.utc).isoformat(),
+        "finished_at": None,
+    }
+    asyncio.create_task(run_zap_scan(scan_id, target_url, payload.mode))
+    return SCANS[scan_id]
+
+
+@app.get("/api/scans", dependencies=[Depends(verify_auth)])
+async def list_scans() -> list:
+    return list(reversed(list(SCANS.values())))
+
+
+@app.get("/api/scans/{scan_id}", dependencies=[Depends(verify_auth)])
+async def get_scan(scan_id: str) -> dict:
+    if scan_id not in SCANS:
+        raise HTTPException(status_code=404, detail="Scan not found")
+    return SCANS[scan_id]
+
+
+@app.get("/api/scans/{scan_id}/report.html", dependencies=[Depends(verify_auth)])
+async def get_html_report(scan_id: str, download: int = Query(0)):
+    report_path = REPORTS_DIR / f"{scan_id}.html"
+    if not report_path.exists():
+        raise HTTPException(status_code=404, detail="Report not ready")
+    if download:
+        return FileResponse(report_path, media_type="text/html", filename=f"zap-report-{scan_id}.html")
+    return HTMLResponse(report_path.read_text(encoding="utf-8"))
+
+
+@app.get("/api/scans/{scan_id}/alerts.json", dependencies=[Depends(verify_auth)])
+async def get_json_report(scan_id: str):
+    json_path = REPORTS_DIR / f"{scan_id}.json"
+    if not json_path.exists():
+        raise HTTPException(status_code=404, detail="JSON report not ready")
+    return FileResponse(json_path, media_type="application/json", filename=f"zap-alerts-{scan_id}.json")

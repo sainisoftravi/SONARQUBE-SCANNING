@@ -6,6 +6,9 @@ GitHub Actions pipeline to deploy **SonarQube** on **k3s** (via Helm) and option
 
 - [`scripts/install-k3s-ubuntu.sh`](scripts/install-k3s-ubuntu.sh) — One-shot Ubuntu server setup script for k3s, Helm, sysctl tuning, and `KUBECONFIG_B64` output
 - [`.github/workflows/deploy-sonarqube-k3s.yml`](.github/workflows/deploy-sonarqube-k3s.yml) — CI/CD pipeline to deploy or destroy SonarQube (and `cloudflared`) on k3s
+- [`.github/workflows/deploy-zap-ui-k3s.yml`](.github/workflows/deploy-zap-ui-k3s.yml) — CI/CD pipeline to deploy the browser-based **OWASP ZAP Web Scanner** (`NodePort 30901`) on k3s
+- [`zap-ui/`](zap-ui/) — FastAPI + HTML UI to enter any URL in the browser, run ZAP scans, and view/download HTML & JSON reports
+- [`k8s/zap-scanner.yaml`](k8s/zap-scanner.yaml) — Kubernetes Deployment & NodePort (`30901`) Service for ZAP daemon + Web UI
 - [`.github/workflows/sonarqube-scan.yml`](.github/workflows/sonarqube-scan.yml) — Reusable GitHub Actions workflow (`workflow_call`) for scanning your other repositories
 - [`.github/workflows/security-vapt-scan.yml`](.github/workflows/security-vapt-scan.yml) — Reusable VAPT + Pentest + Report workflow (Gitleaks, Trivy, SonarQube, CNES Report, OWASP ZAP)
 - [`examples/caller-sonarqube-scan.yml`](examples/caller-sonarqube-scan.yml) — Example workflow for SonarQube-only scan

@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OWASP ZAP Web Scanner</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #0f172a;
+      color: #e2e8f0;
+      padding: 32px 16px;
+    }
+    .container { max-width: 960px; margin: 0 auto; }
+    .card {
+      background: #1e293b;
+      border: 1px solid #334155;
+      border-radius: 12px;
+      padding: 24px;
+      margin-bottom: 20px;
+    }
+    h1 { margin: 0 0 6px; font-size: 1.5rem; }
+    p.sub { margin: 0 0 20px; color: #94a3b8; font-size: 0.95rem; }
+    .row { display: flex; gap: 12px; flex-wrap: wrap; }
+    input[type="url"], select {
+      background: #0f172a;
+      color: #f8fafc;
+      border: 1px solid #475569;
+      border-radius: 8px;
+      padding: 12px 14px;
+      font-size: 0.95rem;
+    }
+    input[type="url"] { flex: 1; min-width: 260px; }
+    button {
+      background: #2563eb;
+      color: #fff;
+      border: none;
+      border-radius: 8px;
+      padding: 12px 20px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:hover { background: #1d4ed8; }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
+    .scan-item {
+      border: 1px solid #334155;
+      border-radius: 10px;
+      padding: 16px;
+      margin-bottom: 12px;
+      background: #0f172a;
+    }
+    .scan-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .url { font-weight: 600; word-break: break-all; }
+    .badge {
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 600;
+      text-transform: uppercase;
+    }
+    .running { background: #1e3a8a; color: #93c5fd; }
+    .completed { background: #064e3b; color: #6ee7b7; }
+    .failed { background: #7f1d1d; color: #fca5a5; }
+    .progress-wrap { background: #1e293b; border-radius: 999px; height: 8px; margin: 10px 0; overflow: hidden; }
+    .progress-bar { background: #3b82f6; height: 100%; transition: width 0.3s ease; }
+    .meta { display: flex; gap: 14px; flex-wrap: wrap; font-size: 0.85rem; color: #94a3b8; margin-top: 6px; }
+    .risk-high { color: #f87171; font-weight: 600; }
+    .risk-med { color: #fbbf24; font-weight: 600; }
+    .risk-low { color: #60a5fa; font-weight: 600; }
+    .actions { display: flex; gap: 10px; margin-top: 12px; flex-wrap: wrap; }
+    a.btn {
+      display: inline-block;
+      padding: 7px 14px;
+      border-radius: 7px;
+      font-size: 0.85rem;
+      font-weight: 600;
+      text-decoration: none;
+      background: #334155;
+      color: #f8fafc;
+    }
+    a.btn.primary { background: #059669; }
+    a.btn:hover { opacity: 0.9; }
+    .err { color: #fca5a5; font-size: 0.85rem; margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="card">
+      <h1>OWASP ZAP Web Scanner</h1>
+      <p class="sub">Enter any application URL to run an automated ZAP scan and view or download the HTML report.</p>
+      <form id="scan-form" class="row">
+        <input id="target-url" type="url" placeholder="https://app.xyz.com" required />
+        <select id="scan-mode">
+          <option value="baseline">Baseline (Spider + Passive)</option>
+          <option value="full">Full Active Pentest</option>
+        </select>
+        <button id="start-btn" type="submit">Start ZAP Scan</button>
+      </form>
+    </div>
+
+    <div class="card">
+      <h2 style="margin-top:0;font-size:1.15rem;">Recent Scans</h2>
+      <div id="scans-list">No scans yet.</div>
+    </div>
+  </div>
+
+  <script>
+    const form = document.getElementById("scan-form");
+    const urlInput = document.getElementById("target-url");
+    const modeSelect = document.getElementById("scan-mode");
+    const startBtn = document.getElementById("start-btn");
+    const scansList = document.getElementById("scans-list");
+
+    async function loadScans() {
+      const res = await fetch("/api/scans");
+      if (!res.ok) return;
+      const scans = await res.json();
+      if (!scans.length) {
+        scansList.innerHTML = '<span style="color:#94a3b8;">No scans yet.</span>';
+        return;
+      }
+      scansList.innerHTML = scans.map(s => `
+        <div class="scan-item">
+          <div class="scan-top">
+            <span class="url">${s.url}</span>
+            <span class="badge ${s.status}">${s.status} (${s.mode})</span>
+          </div>
+          <div class="progress-wrap"><div class="progress-bar" style="width:${s.progress}%"></div></div>
+          <div class="meta">
+            <span>Phase: ${s.phase} (${s.progress}%)</span>
+            <span class="risk-high">High: ${s.summary.High || 0}</span>
+            <span class="risk-med">Medium: ${s.summary.Medium || 0}</span>
+            <span class="risk-low">Low: ${s.summary.Low || 0}</span>
+            <span>Info: ${s.summary.Informational || 0}</span>
+          </div>
+          ${s.error ? `<div class="err">Error: ${s.error}</div>` : ""}
+          ${s.status === "completed" ? `
+            <div class="actions">
+              <a class="btn primary" href="/api/scans/${s.id}/report.html" target="_blank">View HTML Report</a>
+              <a class="btn" href="/api/scans/${s.id}/report.html?download=1">Download HTML</a>
+              <a class="btn" href="/api/scans/${s.id}/alerts.json" target="_blank">Download JSON</a>
+            </div>` : ""}
+        </div>
+      `).join("");
+    }
+
+    form.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      startBtn.disabled = true;
+      try {
+        const res = await fetch("/api/scans", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url: urlInput.value.trim(), mode: modeSelect.value })
+        });
+        if (!res.ok) {
+          const err = await res.json();
+          alert(err.detail || "Failed to start scan");
+        } else {
+          urlInput.value = "";
+          await loadScans();
+        }
+      } finally {
+        startBtn.disabled = false;
+      }
+    });
+
+    loadScans();
+    setInterval(loadScans, 3000);
+  </script>
+</body>
+</html>

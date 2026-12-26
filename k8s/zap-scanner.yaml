@@ -1,0 +1,100 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: zap-scanner
+  labels:
+    app: zap-scanner
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: zap-scanner
+  template:
+    metadata:
+      labels:
+        app: zap-scanner
+    spec:
+      containers:
+        - name: zap-daemon
+          image: ghcr.io/zaproxy/zaproxy:stable
+          command:
+            - zap.sh
+            - -daemon
+            - -host
+            - 0.0.0.0
+            - -port
+            - "8080"
+            - -config
+            - api.addrs.addr.name=.*
+            - -config
+            - api.addrs.addr.regex=true
+            - -config
+            - api.disablekey=true
+          ports:
+            - containerPort: 8080
+          resources:
+            requests:
+              cpu: 250m
+              memory: 512Mi
+            limits:
+              cpu: 1500m
+              memory: 2Gi
+        - name: zap-ui
+          image: python:3.12-slim
+          command:
+            - /bin/sh
+            - -c
+            - |
+              pip install --no-cache-dir fastapi uvicorn httpx &&
+              uvicorn app:app --host 0.0.0.0 --port 8000 --app-dir /app
+          ports:
+            - containerPort: 8000
+          env:
+            - name: ZAP_API_URL
+              value: "http://127.0.0.1:8080"
+            - name: ZAP_UI_USER
+              valueFrom:
+                secretKeyRef:
+                  name: zap-ui-auth
+                  key: username
+                  optional: true
+            - name: ZAP_UI_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: zap-ui-auth
+                  key: password
+                  optional: true
+          volumeMounts:
+            - name: zap-ui-code
+              mountPath: /app
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8000
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+      volumes:
+        - name: zap-ui-code
+          configMap:
+            name: zap-ui-code
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: zap-scanner
+spec:
+  type: NodePort
+  selector:
+    app: zap-scanner
+  ports:
+    - name: http
+      port: 8000
+      targetPort: 8000
+      nodePort: 30901
