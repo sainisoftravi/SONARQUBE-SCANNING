@@ -57,25 +57,46 @@ def validate_target_url(raw_url: str) -> str:
     return url
 
 
+async def zap_get(
+    client: httpx.AsyncClient,
+    path: str,
+    params: dict | None = None,
+    timeout: float = 60.0,
+    retries: int = 6,
+) -> httpx.Response:
+    last_exc: Exception | None = None
+    for attempt in range(retries):
+        try:
+            resp = await client.get(f"{ZAP_API_URL}{path}", params=params, timeout=timeout)
+            resp.raise_for_status()
+            return resp
+        except (httpx.RequestError, httpx.HTTPStatusError) as exc:
+            last_exc = exc
+            if attempt < retries - 1:
+                await asyncio.sleep(3)
+    assert last_exc is not None
+    raise last_exc
+
+
 async def run_zap_scan(scan_id: str, target_url: str, mode: str) -> None:
     scan = SCANS[scan_id]
     try:
         async with httpx.AsyncClient(timeout=60.0) as client:
             # Start fresh session so each scan report only contains the requested target
             scan["phase"] = "Initializing ZAP session"
-            await client.get(f"{ZAP_API_URL}/JSON/core/action/newSession/", params={"overwrite": "true"})
+            await zap_get(client, "/JSON/core/action/newSession/", params={"overwrite": "true"})
 
             # 1. Spider
             scan["phase"] = "Spidering target"
-            resp = await client.get(
-                f"{ZAP_API_URL}/JSON/spider/action/scan/",
+            resp = await zap_get(
+                client,
+                "/JSON/spider/action/scan/",
                 params={"url": target_url, "maxChildren": "0", "recurse": "true"},
             )
-            resp.raise_for_status()
             spider_id = resp.json().get("scan")
 
             while True:
-                st = await client.get(f"{ZAP_API_URL}/JSON/spider/view/status/", params={"scanId": spider_id})
+                st = await zap_get(client, "/JSON/spider/view/status/", params={"scanId": spider_id})
                 pct = int(st.json().get("status", 0))
                 scan["progress"] = pct if mode == "baseline" else int(pct * 0.4)
                 if pct >= 100:
@@ -85,7 +106,7 @@ async def run_zap_scan(scan_id: str, target_url: str, mode: str) -> None:
             # 2. Passive scan queue
             scan["phase"] = "Running passive checks"
             while True:
-                ps = await client.get(f"{ZAP_API_URL}/JSON/pscan/view/recordsToScan/")
+                ps = await zap_get(client, "/JSON/pscan/view/recordsToScan/")
                 remaining = int(ps.json().get("recordsToScan", 0))
                 if remaining <= 0:
                     break
@@ -94,14 +115,14 @@ async def run_zap_scan(scan_id: str, target_url: str, mode: str) -> None:
             # 3. Optional Active scan
             if mode == "full":
                 scan["phase"] = "Running active pentest scan"
-                as_resp = await client.get(
-                    f"{ZAP_API_URL}/JSON/ascan/action/scan/",
+                as_resp = await zap_get(
+                    client,
+                    "/JSON/ascan/action/scan/",
                     params={"url": target_url, "recurse": "true"},
                 )
-                as_resp.raise_for_status()
                 ascan_id = as_resp.json().get("scan")
                 while True:
-                    st = await client.get(f"{ZAP_API_URL}/JSON/ascan/view/status/", params={"scanId": ascan_id})
+                    st = await zap_get(client, "/JSON/ascan/view/status/", params={"scanId": ascan_id})
                     pct = int(st.json().get("status", 0))
                     scan["progress"] = 40 + int(pct * 0.55)
                     if pct >= 100:
@@ -111,17 +132,17 @@ async def run_zap_scan(scan_id: str, target_url: str, mode: str) -> None:
             # 4. Generate HTML & JSON reports
             scan["phase"] = "Generating report"
             scan["progress"] = 98
-            html_resp = await client.get(f"{ZAP_API_URL}/OTHER/core/other/htmlreport/", timeout=120.0)
-            html_resp.raise_for_status()
+            html_resp = await zap_get(client, "/OTHER/core/other/htmlreport/", timeout=120.0)
             report_path = REPORTS_DIR / f"{scan_id}.html"
             report_path.write_text(html_resp.text, encoding="utf-8")
 
-            alerts_resp = await client.get(
-                f"{ZAP_API_URL}/JSON/core/view/alerts/",
+            alerts_resp = await zap_get(
+                client,
+                "/JSON/core/view/alerts/",
                 params={"baseurl": target_url, "start": "0", "count": "5000"},
                 timeout=60.0,
             )
-            alerts = alerts_resp.json().get("alerts", []) if alerts_resp.status_code == 200 else []
+            alerts = alerts_resp.json().get("alerts", [])
             (REPORTS_DIR / f"{scan_id}.json").write_text(alerts_resp.text, encoding="utf-8")
 
             counts = {"High": 0, "Medium": 0, "Low": 0, "Informational": 0}

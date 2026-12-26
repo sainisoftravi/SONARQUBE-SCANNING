@@ -32,13 +32,22 @@ spec:
             - api.disablekey=true
           ports:
             - containerPort: 8080
+          env:
+            - name: JAVA_OPTS
+              value: "-Xmx1536m"
+          readinessProbe:
+            httpGet:
+              path: /JSON/core/view/version/
+              port: 8080
+            initialDelaySeconds: 20
+            periodSeconds: 5
           resources:
             requests:
               cpu: 250m
               memory: 512Mi
             limits:
               cpu: 1500m
-              memory: 2Gi
+              memory: 3Gi
         - name: zap-ui
           image: python:3.12-slim
           command:
