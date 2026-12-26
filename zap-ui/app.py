@@ -25,9 +25,25 @@ security = HTTPBasic(auto_error=False)
 SCANS: Dict[str, dict] = {}
 
 
+DEFAULT_POLICIES = [
+    "Default Policy",
+    "API",
+    "Dev CICD",
+    "Dev Full",
+    "Dev Standard",
+    "Pen Test",
+    "QA CICD",
+    "QA Full",
+    "QA Standard",
+    "Sequence",
+]
+
+
 class ScanRequest(BaseModel):
     url: str
     mode: Literal["baseline", "full"] = "baseline"
+    scan_policy: str = "Default Policy"
+    use_ajax_spider: bool = False
 
 
 def verify_auth(credentials: HTTPBasicCredentials = Depends(security)) -> None:
@@ -78,7 +94,13 @@ async def zap_get(
     raise last_exc
 
 
-async def run_zap_scan(scan_id: str, target_url: str, mode: str) -> None:
+async def run_zap_scan(
+    scan_id: str,
+    target_url: str,
+    mode: str,
+    scan_policy: str,
+    use_ajax_spider: bool,
+) -> None:
     scan = SCANS[scan_id]
     try:
         async with httpx.AsyncClient(timeout=60.0) as client:
@@ -86,8 +108,8 @@ async def run_zap_scan(scan_id: str, target_url: str, mode: str) -> None:
             scan["phase"] = "Initializing ZAP session"
             await zap_get(client, "/JSON/core/action/newSession/", params={"overwrite": "true"})
 
-            # 1. Spider
-            scan["phase"] = "Spidering target"
+            # 1. Traditional Spider
+            scan["phase"] = "Running traditional spider"
             resp = await zap_get(
                 client,
                 "/JSON/spider/action/scan/",
@@ -98,10 +120,25 @@ async def run_zap_scan(scan_id: str, target_url: str, mode: str) -> None:
             while True:
                 st = await zap_get(client, "/JSON/spider/view/status/", params={"scanId": spider_id})
                 pct = int(st.json().get("status", 0))
-                scan["progress"] = pct if mode == "baseline" else int(pct * 0.4)
+                scan["progress"] = pct if (mode == "baseline" and not use_ajax_spider) else int(pct * 0.3)
                 if pct >= 100:
                     break
                 await asyncio.sleep(2)
+
+            # 1b. Optional Modern (AJAX) Spider
+            if use_ajax_spider:
+                scan["phase"] = "Running modern (AJAX) spider"
+                await zap_get(
+                    client,
+                    "/JSON/ajaxSpider/action/scan/",
+                    params={"url": target_url, "inScope": "false"},
+                )
+                for _ in range(90):
+                    aj = await zap_get(client, "/JSON/ajaxSpider/view/status/")
+                    if aj.json().get("status", "").lower() == "stopped":
+                        break
+                    await asyncio.sleep(2)
+                scan["progress"] = 45 if mode == "full" else 90
 
             # 2. Passive scan queue
             scan["phase"] = "Running passive checks"
@@ -112,19 +149,18 @@ async def run_zap_scan(scan_id: str, target_url: str, mode: str) -> None:
                     break
                 await asyncio.sleep(2)
 
-            # 3. Optional Active scan
+            # 3. Optional Active scan with chosen Scan Policy
             if mode == "full":
-                scan["phase"] = "Running active pentest scan"
-                as_resp = await zap_get(
-                    client,
-                    "/JSON/ascan/action/scan/",
-                    params={"url": target_url, "recurse": "true"},
-                )
+                scan["phase"] = f"Active scan ({scan_policy})"
+                as_params = {"url": target_url, "recurse": "true"}
+                if scan_policy:
+                    as_params["scanPolicyName"] = scan_policy
+                as_resp = await zap_get(client, "/JSON/ascan/action/scan/", params=as_params)
                 ascan_id = as_resp.json().get("scan")
                 while True:
                     st = await zap_get(client, "/JSON/ascan/view/status/", params={"scanId": ascan_id})
                     pct = int(st.json().get("status", 0))
-                    scan["progress"] = 40 + int(pct * 0.55)
+                    scan["progress"] = 45 + int(pct * 0.5)
                     if pct >= 100:
                         break
                     await asyncio.sleep(3)
@@ -173,6 +209,20 @@ async def healthz() -> dict:
     return {"status": "ok"}
 
 
+@app.get("/api/policies", dependencies=[Depends(verify_auth)])
+async def list_policies() -> list[str]:
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            resp = await client.get(f"{ZAP_API_URL}/JSON/ascan/view/scanPolicyNames/")
+            if resp.status_code == 200:
+                names = resp.json().get("scanPolicyNames", [])
+                if names:
+                    return names
+    except Exception:
+        pass
+    return DEFAULT_POLICIES
+
+
 @app.post("/api/scans", dependencies=[Depends(verify_auth)])
 async def start_scan(payload: ScanRequest) -> dict:
     target_url = validate_target_url(payload.url)
@@ -181,6 +231,8 @@ async def start_scan(payload: ScanRequest) -> dict:
         "id": scan_id,
         "url": target_url,
         "mode": payload.mode,
+        "scan_policy": payload.scan_policy if payload.mode == "full" else "Passive Only",
+        "use_ajax_spider": payload.use_ajax_spider,
         "status": "running",
         "phase": "Queued",
         "progress": 0,
@@ -190,7 +242,9 @@ async def start_scan(payload: ScanRequest) -> dict:
         "started_at": datetime.now(timezone.utc).isoformat(),
         "finished_at": None,
     }
-    asyncio.create_task(run_zap_scan(scan_id, target_url, payload.mode))
+    asyncio.create_task(
+        run_zap_scan(scan_id, target_url, payload.mode, payload.scan_policy, payload.use_ajax_spider)
+    )
     return SCANS[scan_id]
 
 

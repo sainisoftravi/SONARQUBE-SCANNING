@@ -94,11 +94,20 @@
       <form id="scan-form" class="row">
         <input id="target-url" type="url" placeholder="https://app.xyz.com" required />
         <select id="scan-mode">
-          <option value="baseline">Baseline (Spider + Passive)</option>
-          <option value="full">Full Active Pentest</option>
+          <option value="full">Active Scan (With Policy)</option>
+          <option value="baseline">Baseline (Passive Only)</option>
+        </select>
+        <select id="scan-policy" title="ZAP Scan Policy">
+          <option value="Default Policy">Default Policy</option>
         </select>
         <button id="start-btn" type="submit">Start ZAP Scan</button>
       </form>
+      <div style="margin-top:12px;font-size:0.9rem;color:#cbd5e1;">
+        <label style="display:inline-flex;align-items:center;gap:8px;cursor:pointer;">
+          <input id="ajax-spider" type="checkbox" />
+          Use Modern (AJAX) Spider (recommended for React/Vue/Angular SPAs)
+        </label>
+      </div>
     </div>
 
     <div class="card">
@@ -111,8 +120,23 @@
     const form = document.getElementById("scan-form");
     const urlInput = document.getElementById("target-url");
     const modeSelect = document.getElementById("scan-mode");
+    const policySelect = document.getElementById("scan-policy");
+    const ajaxCheckbox = document.getElementById("ajax-spider");
     const startBtn = document.getElementById("start-btn");
     const scansList = document.getElementById("scans-list");
+
+    modeSelect.addEventListener("change", () => {
+      policySelect.disabled = modeSelect.value !== "full";
+    });
+
+    async function loadPolicies() {
+      const res = await fetch("/api/policies");
+      if (!res.ok) return;
+      const policies = await res.json();
+      policySelect.innerHTML = policies
+        .map(p => `<option value="${p}">${p}</option>`)
+        .join("");
+    }
 
     async function loadScans() {
       const res = await fetch("/api/scans");
@@ -126,7 +150,7 @@
         <div class="scan-item">
           <div class="scan-top">
             <span class="url">${s.url}</span>
-            <span class="badge ${s.status}">${s.status} (${s.mode})</span>
+            <span class="badge ${s.status}">${s.status} (${s.scan_policy || s.mode})</span>
           </div>
           <div class="progress-wrap"><div class="progress-bar" style="width:${s.progress}%"></div></div>
           <div class="meta">
@@ -154,7 +178,12 @@
         const res = await fetch("/api/scans", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ url: urlInput.value.trim(), mode: modeSelect.value })
+          body: JSON.stringify({
+            url: urlInput.value.trim(),
+            mode: modeSelect.value,
+            scan_policy: policySelect.value,
+            use_ajax_spider: ajaxCheckbox.checked
+          })
         });
         if (!res.ok) {
           const err = await res.json();
@@ -168,6 +197,7 @@
       }
     });
 
+    loadPolicies();
     loadScans();
     setInterval(loadScans, 3000);
   </script>
