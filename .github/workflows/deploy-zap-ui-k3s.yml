@@ -70,7 +70,7 @@ jobs:
             --dry-run=client -o yaml | kubectl apply -f -
           kubectl -n "$NAMESPACE" apply -f k8s/zap-scanner.yaml
           kubectl -n "$NAMESPACE" rollout restart deployment/zap-scanner
-          kubectl -n "$NAMESPACE" rollout status deployment/zap-scanner --timeout=5m
+          kubectl -n "$NAMESPACE" rollout status deployment/zap-scanner --timeout=10m
           kubectl -n "$NAMESPACE" get pods,svc
 
       - name: Destroy ZAP Web Scanner
